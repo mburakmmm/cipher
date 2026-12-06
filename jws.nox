@@ -3,8 +3,8 @@
 
 import nox.strings
 from cipher.encoding import decode_base64url, encode_base64url
-from cipher.errors import DisallowedAlgorithmError, InvalidClaimsError, InvalidKeyError, InvalidSignatureError, MalformedTokenError, ResourceLimitExceededError, UnknownKeyError, UnsupportedAlgorithmError
-from cipher.json_strict import get_bool_field, get_string_field, get_string_list_field, has_field, parse_strict_json
+from cipher.errors import DisallowedAlgorithmError, InvalidClaimsError, InvalidKeyError, InvalidSignatureError, JsonFormatError, MalformedTokenError, ResourceLimitExceededError, UnknownKeyError, UnsupportedAlgorithmError
+from cipher.json_strict import get_bool_field, get_string_field, get_string_list_field, has_field, is_object, parse_strict_json, pos_bool, pos_find, pos_kind, pos_root, pos_str
 from cipher.jwk import JwkKey, parse_jwk
 from cipher.keys import KeyRef
 from cipher.keyring import KeyRing
@@ -107,14 +107,57 @@ class VerifiedJws:
 
 def parse_protected_header(header_json: str) -> ProtectedHeader:
     v: JsonValue = parse_strict_json(header_json)
-    
+    if v.tpos > 0 and is_object(v):
+        rp: int = pos_root(v)
+        alg_p: int = pos_find(v, rp, "alg")
+        if alg_p < 0:
+            raise MalformedTokenError("Protected header missing required 'alg' parameter")
+        if pos_kind(v, alg_p) != 3:
+            raise JsonFormatError("Field 'alg' must be a string")
+        alg: str = pos_str(v, alg_p)
+        if alg == "none" or alg == "None" or alg == "NONE":
+            raise DisallowedAlgorithmError("Unsecured algorithm 'none' is strictly prohibited")
+
+        b64_p: int = pos_find(v, rp, "b64")
+        if b64_p >= 0:
+            if pos_kind(v, b64_p) != 1:
+                raise JsonFormatError("Field 'b64' must be a boolean")
+            if not pos_bool(v, b64_p):
+                raise MalformedTokenError("b64=false (RFC 7797) unencoded payload is not supported")
+
+        if pos_find(v, rp, "crit") >= 0:
+            raise MalformedTokenError("Critical header extension 'crit' is not permitted")
+
+        kid: str = ""
+        kid_p: int = pos_find(v, rp, "kid")
+        if kid_p >= 0:
+            if pos_kind(v, kid_p) != 3:
+                raise JsonFormatError("Field 'kid' must be a string")
+            kid = pos_str(v, kid_p)
+
+        typ: str = ""
+        typ_p: int = pos_find(v, rp, "typ")
+        if typ_p >= 0:
+            if pos_kind(v, typ_p) != 3:
+                raise JsonFormatError("Field 'typ' must be a string")
+            typ = pos_str(v, typ_p)
+
+        cty: str = ""
+        cty_p: int = pos_find(v, rp, "cty")
+        if cty_p >= 0:
+            if pos_kind(v, cty_p) != 3:
+                raise JsonFormatError("Field 'cty' must be a string")
+            cty = pos_str(v, cty_p)
+
+        return ProtectedHeader(alg, kid, typ, cty)
+
     # RFC 7515 §4.1.1: 'alg' member is REQUIRED and MUST be a string
     if not has_field(v, "alg"):
         raise MalformedTokenError("Protected header missing required 'alg' parameter")
-    alg: str = get_string_field(v, "alg")
+    alg_fb: str = get_string_field(v, "alg")
     
     # Non-negotiable: Unconditional rejection of 'none' algorithm (RFC 8725 §3.1)
-    if alg == "none" or alg == "None" or alg == "NONE":
+    if alg_fb == "none" or alg_fb == "None" or alg_fb == "NONE":
         raise DisallowedAlgorithmError("Unsecured algorithm 'none' is strictly prohibited")
     
     # RFC 7797 b64 check: unencoded payload is not supported in compact JWS
@@ -128,11 +171,11 @@ def parse_protected_header(header_json: str) -> ProtectedHeader:
         raise MalformedTokenError("Critical header extension 'crit' is not permitted")
     
     # Optional selector fields
-    kid: str = get_string_field(v, "kid", default_val="", required=False)
-    typ: str = get_string_field(v, "typ", default_val="", required=False)
-    cty: str = get_string_field(v, "cty", default_val="", required=False)
+    kid_fb: str = get_string_field(v, "kid", default_val="", required=False)
+    typ_fb: str = get_string_field(v, "typ", default_val="", required=False)
+    cty_fb: str = get_string_field(v, "cty", default_val="", required=False)
     
-    return ProtectedHeader(alg, kid, typ, cty)
+    return ProtectedHeader(alg_fb, kid_fb, typ_fb, cty_fb)
 
 class JwsSigner:
     provider: CryptoProvider

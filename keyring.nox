@@ -5,6 +5,7 @@
 # and cross-OS-thread shared atomic state synchronization.
 
 import nox.atomic
+import nox.bytes
 import nox.crypto
 import nox.strings
 import nox.time
@@ -74,7 +75,7 @@ def _pack_shared_words(canon: str, max_words: int) -> list[int]:
     return words
 
 def _unpack_shared_words(words: list[int], byte_len: int) -> str:
-    out: str = ""
+    out_bytes: list[int] = []
     w_idx: int = 0
     pos: int = 0
     n_words: int = len(words)
@@ -83,11 +84,11 @@ def _unpack_shared_words(words: list[int], byte_len: int) -> str:
         b_idx: int = 0
         while b_idx < 6 and (pos + b_idx) < byte_len:
             ch_code: int = (word >> (b_idx * 8)) & 255
-            out = out + nox.strings.char_from_byte(ch_code)
+            out_bytes.append(ch_code)
             b_idx = b_idx + 1
         w_idx = w_idx + 1
         pos = pos + 6
-    return out
+    return nox.bytes.str_from_list(out_bytes)
 
 def _lp(val: str) -> str:
     return str(nox.strings.byte_len(val)) + "#" + val
@@ -95,14 +96,14 @@ def _lp(val: str) -> str:
 def _serialize_state_canonical(version: int, keys: list[KeyRef], created_at: int) -> str:
     # Unambiguous prefix-free UTF-8 byte-length-prefixed canonical serialization (<decimal_byte_len>#<exact_utf8_bytes>).
     # Immune to delimiter injection (':', '|', '#') and multi-byte UTF-8 length skew across all KeyRef fields.
-    raw: str = "CIPHER-KR-CANON-V2#" + _lp(str(version)) + _lp(str(created_at)) + _lp(str(len(keys)))
+    parts: list[str] = ["CIPHER-KR-CANON-V2#" + _lp(str(version)) + _lp(str(created_at)) + _lp(str(len(keys)))]
     i: int = 0
     n: int = len(keys)
     while i < n:
         k: KeyRef = keys[i]
-        raw = raw + _lp(k.kid) + _lp(k.algorithm) + _lp(k.secret_material) + _lp(k.trust_domain) + _lp(k.state) + _lp(str(k.activated_at)) + _lp(str(k.retire_at))
+        parts.append(_lp(k.kid) + _lp(k.algorithm) + _lp(k.secret_material) + _lp(k.trust_domain) + _lp(k.state) + _lp(str(k.activated_at)) + _lp(str(k.retire_at)))
         i = i + 1
-    return raw
+    return "".join(parts)
 
 def _compute_state_seal(version: int, keys: list[KeyRef], created_at: int) -> str:
     return nox.crypto.sha256(_serialize_state_canonical(version, keys, created_at))
@@ -167,6 +168,8 @@ class _CanonCursor:
 class KeyRingState:
     version: int
     _keys: list[KeyRef]
+    _kid_index: dict[str, int] | None
+    _active_signers: dict[str, int] | None
     created_at: int
     _integrity_hash: str
 
@@ -180,8 +183,26 @@ class KeyRingState:
             cloned.append(keys[i].clone())
             i = i + 1
         self._keys = cloned
+        self._kid_index = None
+        self._active_signers = None
         self.created_at = created_at
         self._integrity_hash = _compute_state_seal(self.version, self._keys, self.created_at)
+
+    def _ensure_indices(self) -> None:
+        if self._kid_index != None and self._active_signers != None:
+            return
+        k_map: dict[str, int] = {}
+        s_map: dict[str, int] = {}
+        i: int = 0
+        n: int = len(self._keys)
+        while i < n:
+            k: KeyRef = self._keys[i]
+            k_map[k.kid] = i
+            if k.state == "ACTIVE_SIGNING":
+                s_map[k.algorithm] = i
+            i = i + 1
+        self._kid_index = k_map
+        self._active_signers = s_map
 
     def get_seal_hash(self) -> str:
         return self._integrity_hash
@@ -190,6 +211,62 @@ class KeyRingState:
         expected: str = _compute_state_seal(self.version, self._keys, self.created_at)
         if not nox.crypto.constant_time_eq(expected, self._integrity_hash):
             raise ConfigurationError("KeyRingState integrity violation: unauthorized direct field mutation detected")
+
+    def _keys_readonly_unchecked(self) -> list[KeyRef]:
+        # Internal helper used ONLY immediately after verify_integrity() during atomic commit/export
+        return self._keys
+
+    def _get_signing_key_verified(self, algorithm: str) -> KeyRef:
+        n: int = len(self._keys)
+        if n <= 4:
+            i: int = 0
+            while i < n:
+                k: KeyRef = self._keys[i]
+                if k.algorithm == algorithm and k.can_sign():
+                    return k.clone()
+                i = i + 1
+            raise KeyUnavailableError("No active signing key available for algorithm: " + algorithm)
+        self._ensure_indices()
+        s_opt: dict[str, int] | None = self._active_signers
+        if s_opt != None:
+            s_map: dict[str, int] = s_opt
+            if s_map.contains(algorithm):
+                idx: int = s_map[algorithm]
+                if idx >= 0 and idx < n:
+                    k2: KeyRef = self._keys[idx]
+                    if k2.algorithm == algorithm and k2.can_sign():
+                        return k2.clone()
+        raise KeyUnavailableError("No active signing key available for algorithm: " + algorithm)
+
+    def _get_verification_key_verified(self, kid: str, current_time_sec: int) -> KeyRef:
+        n: int = len(self._keys)
+        if n <= 4:
+            i: int = 0
+            while i < n:
+                k: KeyRef = self._keys[i]
+                if k.kid == kid:
+                    if k.state == "REVOKED":
+                        raise KeyUnavailableError("Key has been revoked: " + kid)
+                    if not k.can_verify(current_time_sec):
+                        raise KeyUnavailableError("Key is retired or past its overlap window: " + kid)
+                    return k.clone()
+                i = i + 1
+            raise UnknownKeyError("Key not found in keyring: " + kid)
+        self._ensure_indices()
+        k_opt: dict[str, int] | None = self._kid_index
+        if k_opt != None:
+            k_map: dict[str, int] = k_opt
+            if k_map.contains(kid):
+                idx: int = k_map[kid]
+                if idx >= 0 and idx < n:
+                    k2: KeyRef = self._keys[idx]
+                    if k2.kid == kid:
+                        if k2.state == "REVOKED":
+                            raise KeyUnavailableError("Key has been revoked: " + kid)
+                        if not k2.can_verify(current_time_sec):
+                            raise KeyUnavailableError("Key is retired or past its overlap window: " + kid)
+                        return k2.clone()
+        raise UnknownKeyError("Key not found in keyring: " + kid)
 
     def get_keys(self) -> list[KeyRef]:
         self.verify_integrity()
@@ -470,7 +547,7 @@ class KeyRing:
                 pk_i = pk_i + 1
             self._shared_key_cells = key_cells
 
-            canon: str = _serialize_state_canonical(st.version, st.get_keys(), st.created_at)
+            canon: str = _serialize_state_canonical(st.version, st._keys_readonly_unchecked(), st.created_at)
             canon_bytes: int = nox.strings.byte_len(canon)
             self._shared_state_ref = nox.atomic.new_ref(canon)
             self._shared_has_ref = True
@@ -492,23 +569,21 @@ class KeyRing:
             self._shared_worker_registered = False
             self._shared_lifecycle_local = "ALIVE"
 
-        key_parts: str = ""
+        key_part_list: list[str] = []
         k_idx: int = 0
         while k_idx < len(self._shared_key_cells):
-            if k_idx > 0:
-                key_parts = key_parts + ","
-            key_parts = key_parts + str(self._shared_key_cells[k_idx].handle)
+            key_part_list.append(str(self._shared_key_cells[k_idx].handle))
             k_idx = k_idx + 1
+        key_parts: str = ",".join(key_part_list)
 
         cell_parts: str = "UNBOUNDED_REF"
         if len(self._shared_cells) > 0:
-            cell_parts = ""
+            cell_part_list: list[str] = []
             idx: int = 0
             while idx < len(self._shared_cells):
-                if idx > 0:
-                    cell_parts = cell_parts + ","
-                cell_parts = cell_parts + str(self._shared_cells[idx].handle)
+                cell_part_list.append(str(self._shared_cells[idx].handle))
                 idx = idx + 1
+            cell_parts = ",".join(cell_part_list)
         return str(self._write_lock.handle) + "|" + str(self._seq.handle) + "|" + str(self._atomic_version.handle) + "|" + str(self._shared_len.handle) + "|" + str(self._shared_alive.handle) + "|" + str(self._shared_gate.handle) + "|" + key_parts + "|" + cell_parts + "|" + str(self._shared_state_ref.handle)
 
     def attach_shared_handle(self, handle_str: str) -> None:
@@ -998,9 +1073,9 @@ class KeyRing:
             canon_new_str: str = ""
             canon_new_len: int = 0
             if self._shared_attached:
-                canon_new_str = _serialize_state_canonical(new_state.version, new_state.get_keys(), new_state.created_at)
+                canon_new_str = _serialize_state_canonical(new_state.version, new_state._keys_readonly_unchecked(), new_state.created_at)
                 canon_new_len = nox.strings.byte_len(canon_new_str)
-                canon_prev_str = _serialize_state_canonical(prev_state.version, prev_state.get_keys(), prev_state.created_at)
+                canon_prev_str = _serialize_state_canonical(prev_state.version, prev_state._keys_readonly_unchecked(), prev_state.created_at)
                 canon_prev_len = nox.strings.byte_len(canon_prev_str)
                 if not self._shared_has_ref:
                     packed_new = _pack_shared_words(canon_new_str, len(self._shared_cells))
@@ -1111,30 +1186,10 @@ class KeyRing:
         self._commit_state(base_ver, new_state)
 
     def get_signing_key(self, algorithm: str) -> KeyRef:
-        snap: list[KeyRef] = self._read_consistent_state().get_keys()
-        i: int = 0
-        n: int = len(snap)
-        while i < n:
-            k: KeyRef = snap[i]
-            if k.algorithm == algorithm and k.can_sign():
-                return k.clone()
-            i = i + 1
-        raise KeyUnavailableError("No active signing key available for algorithm: " + algorithm)
+        return self._read_consistent_state()._get_signing_key_verified(algorithm)
 
     def get_verification_key(self, kid: str, current_time_sec: int = 0) -> KeyRef:
-        snap: list[KeyRef] = self._read_consistent_state().get_keys()
-        i: int = 0
-        n: int = len(snap)
-        while i < n:
-            k: KeyRef = snap[i]
-            if k.kid == kid:
-                if k.state == "REVOKED":
-                    raise KeyUnavailableError("Key has been revoked: " + kid)
-                if not k.can_verify(current_time_sec):
-                    raise KeyUnavailableError("Key is retired or past its overlap window: " + kid)
-                return k.clone()
-            i = i + 1
-        raise UnknownKeyError("Key not found in keyring: " + kid)
+        return self._read_consistent_state()._get_verification_key_verified(kid, current_time_sec)
 
     def rotate(self, new_key: KeyRef, overlap_seconds: int = 3600,
                clock_time_sec: int = 0, expected_version: int = -1) -> RotationReceipt:

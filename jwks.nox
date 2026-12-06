@@ -78,13 +78,16 @@ def _hex_to_uint16(s: str) -> int:
     return val
 
 def _substr(s: str, start: int, end: int) -> str:
-    res: str = ""
-    i: int = start
     n: int = len(s)
-    while i < end and i < n:
-        res = res + s[i]
-        i = i + 1
-    return res
+    lo: int = start
+    hi: int = end
+    if lo < 0:
+        lo = 0
+    if hi > n:
+        hi = n
+    if hi <= lo:
+        return ""
+    return s[lo:hi]
 
 def parse_ipv4(s: str) -> IPv4Address:
     if s == "":
@@ -513,7 +516,9 @@ class JwksKeySource:
     stale_grace_sec: int
     min_retry_interval_sec: int
     keys: list[JwkKey]
+    _key_index: dict[str, int]
     negative_cache_kids: list[str]
+    _neg_set: dict[str, bool]
     last_fetched_at: int
     last_failed_at: int
 
@@ -529,16 +534,26 @@ class JwksKeySource:
         self.stale_grace_sec = stale_grace_sec
         self.min_retry_interval_sec = min_retry_interval_sec
         self.keys = []
+        self._key_index = {}
         self.negative_cache_kids = []
+        self._neg_set = {}
         self.last_fetched_at = 0
         self.last_failed_at = 0
 
     def feed_jwks(self, jwks_json: str, timestamp_sec: int) -> None:
         parsed: list[JwkKey] = parse_jwks(jwks_json)
+        k_idx: dict[str, int] = {}
+        i: int = 0
+        n: int = len(parsed)
+        while i < n:
+            k_idx[parsed[i].kid] = i
+            i = i + 1
         self.keys = parsed
+        self._key_index = k_idx
         self.last_fetched_at = timestamp_sec
         # Clear negative cache upon fresh successful fetch
         self.negative_cache_kids = []
+        self._neg_set = {}
 
     def mark_outage(self, timestamp_sec: int) -> None:
         self.last_failed_at = timestamp_sec
@@ -554,29 +569,20 @@ class JwksKeySource:
         return now <= self.last_fetched_at + self.cache_ttl_sec + self.stale_grace_sec
 
     def is_in_negative_cache(self, kid: str) -> bool:
-        i: int = 0
-        n: int = len(self.negative_cache_kids)
-        while i < n:
-            if self.negative_cache_kids[i] == kid:
-                return True
-            i = i + 1
-        return False
+        return self._neg_set.contains(kid)
 
     def record_unknown_kid(self, kid: str) -> None:
-        if self.is_in_negative_cache(kid):
+        if self._neg_set.contains(kid):
             return
         
-        # Bounded capacity defense against memory exhaustion
+        # Bounded capacity defense against memory exhaustion (O(1) dict + queue eviction)
         if len(self.negative_cache_kids) >= MAX_NEGATIVE_CACHE_ENTRIES:
-            new_cache: list[str] = []
-            k_idx: int = 1
-            k_total: int = len(self.negative_cache_kids)
-            while k_idx < k_total:
-                new_cache.append(self.negative_cache_kids[k_idx])
-                k_idx = k_idx + 1
-            self.negative_cache_kids = new_cache
+            evicted: str = self.negative_cache_kids.pop(0)
+            if self._neg_set.contains(evicted):
+                del self._neg_set[evicted]
             
         self.negative_cache_kids.append(kid)
+        self._neg_set[kid] = True
 
     def get_key(self, kid: str, current_time_sec: int = 0) -> JwkKey:
         now: int = current_time_sec
@@ -592,14 +598,13 @@ class JwksKeySource:
             if not self.is_stale_acceptable(now):
                 raise KeyUnavailableError("JWKS cache expired and stale grace window exceeded")
 
-        # Search for key
-        i: int = 0
-        n: int = len(self.keys)
-        while i < n:
-            k: JwkKey = self.keys[i]
-            if k.kid == kid:
-                return k
-            i = i + 1
+        # O(1) indexed key lookup
+        if self._key_index.contains(kid):
+            idx: int = self._key_index[kid]
+            if idx >= 0 and idx < len(self.keys):
+                k: JwkKey = self.keys[idx]
+                if k.kid == kid:
+                    return k
         
         # Record into negative cache to prevent fetch storm
         self.record_unknown_kid(kid)

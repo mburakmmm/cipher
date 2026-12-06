@@ -4,6 +4,16 @@ All notable changes to Cipher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-06
+
+### Changed
+- **Hot-Path Performance Optimizations (`keyring.nox`, `sealed_token.nox`, `jws.nox`, `jwks.nox`):**
+  - Eliminated redundant second `verify_integrity()` SHA-256 hash and `O(N)` full-list deep clones on `KeyRing.get_signing_key` / `get_verification_key` reads via `_get_signing_key_verified` / `_get_verification_key_verified` and lazy `O(1)` lookup indices (`_kid_index` / `_active_signers` for `len(keys) > 4`).
+  - Converted `_serialize_state_canonical`, `_unpack_shared_words`, and `export_shared_handle` string builders to single-allocation `"".join(...)` / `nox.bytes.str_from_list` paths, and avoided redundant `get_keys()` cloning in `_commit_state` / `export_shared_handle` (`_keys_readonly_unchecked()`).
+  - Removed redundant `Buffer <-> hex <-> Base64URL` intermediate conversions in `SealedTokenIssuer` / `SealedTokenVerifier` by using `nox.bytes.from_str` and direct `encode_base64url` / `decode_base64url`.
+  - Updated `parse_protected_header` (`jws.nox`) to use a single `pos_root(v)` lookup pass, replaced `_substr` char-concat loops (`jwks.nox`) with slice indexing, and added `O(1)` `_key_index` / `_neg_set` indices to `JwksKeySource`.
+  - Updated `docs/benchmark-baseline.json` (`sign_p50`: `923us -> 530us`, `ver_p50`: `897us -> 528us`, `sync_p50`: `1068us -> 918us`, `scale_64k`: `23316us -> 12155us`).
+
 ## [1.3.0] - 2026-12-06
 
 ### Added

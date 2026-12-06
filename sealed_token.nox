@@ -8,7 +8,7 @@ from nox.crypto import CryptoError
 import nox.crypto
 import nox.strings
 import nox.time
-from cipher.encoding import bytes_to_hex, decode_base64url, decode_base64url_hex, encode_base64url, encode_base64url_from_hex, hex_to_bytes, is_valid_hex
+from cipher.encoding import decode_base64url, encode_base64url, hex_to_bytes
 from cipher.errors import DisallowedAlgorithmError, EncodingError, ExpiredTokenError, InvalidClaimsError, InvalidKeyError, InvalidSignatureError, MalformedTokenError, ResourceLimitExceededError, UnknownKeyError, UnsupportedAlgorithmError
 
 __all__: list[str] = [
@@ -46,15 +46,6 @@ def _validate_sealed_alg(alg: str) -> int:
         case _:
             raise UnsupportedAlgorithmError("Unsupported AEAD algorithm for SealedToken: " + alg)
 
-def _str_to_buffer(s: str) -> Buffer:
-    n: int = nox.strings.byte_len(s)
-    buf: Buffer = Buffer(n)
-    i: int = 0
-    while i < n:
-        buf.set(i, u8(nox.strings.byte_at(s, i)))
-        i = i + 1
-    return buf
-
 def _buffer_to_str(buf: Buffer) -> str:
     n: int = buf.len()
     out: list[int] = []
@@ -64,23 +55,16 @@ def _buffer_to_str(buf: Buffer) -> str:
         i = i + 1
     return nox.bytes.str_from_list(out)
 
-def _buffer_to_hex(buf: Buffer) -> str:
-    return bytes_to_hex(_buffer_to_str(buf))
-
-def _hex_to_buffer(h: str) -> Buffer:
-    raw: str = hex_to_bytes(h)
-    return _str_to_buffer(raw)
-
 def _build_aad(alg: str, purpose: str, issued_at: int, ttl: int, kid: str, context_aad: str) -> Buffer:
     aad_str: str = "CIPHER-SEALED-V1:" + alg + ":" + purpose + ":" + str(issued_at) + ":" + str(ttl) + ":" + kid
     if context_aad != "":
         aad_str = aad_str + ":" + encode_base64url(context_aad)
-    return _str_to_buffer(aad_str)
+    return nox.bytes.from_str(aad_str)
 
 def _validate_key_str(key: str) -> Buffer:
     if nox.strings.byte_len(key) != SEALED_KEY_BYTES:
         raise InvalidKeyError("SealedToken AEAD key must be exactly 32 bytes (256 bits)")
-    return _str_to_buffer(key)
+    return nox.bytes.from_str(key)
 
 class SealedTokenIssuer:
     alg: str
@@ -105,9 +89,9 @@ class SealedTokenIssuer:
         if now_sec <= 0:
             now_sec = nox.time.now_ms() // 1000
 
-        nonce_hex: str = nox.crypto.secure_random_hex(nonce_len)
-        nonce_buf: Buffer = _hex_to_buffer(nonce_hex)
-        pt_buf: Buffer = _str_to_buffer(payload)
+        nonce_raw: str = hex_to_bytes(nox.crypto.secure_random_hex(nonce_len))
+        nonce_buf: Buffer = nox.bytes.from_str(nonce_raw)
+        pt_buf: Buffer = nox.bytes.from_str(payload)
         aad_buf: Buffer = _build_aad(self.alg, purpose, now_sec, ttl_seconds, kid, context_aad)
 
         sealed_buf: Buffer = Buffer(0)
@@ -119,8 +103,8 @@ class SealedTokenIssuer:
         alg_b64: str = encode_base64url(self.alg)
         purpose_b64: str = encode_base64url(purpose)
         kid_b64: str = encode_base64url(kid)
-        nonce_b64: str = encode_base64url_from_hex(nonce_hex)
-        sealed_b64: str = encode_base64url_from_hex(_buffer_to_hex(sealed_buf))
+        nonce_b64: str = encode_base64url(nonce_raw)
+        sealed_b64: str = encode_base64url(_buffer_to_str(sealed_buf))
 
         return (SEALED_TOKEN_PREFIX + "." + alg_b64 + "." + purpose_b64 + "." +
                 str(now_sec) + "." + str(ttl_seconds) + "." + kid_b64 + "." +
@@ -152,14 +136,14 @@ class SealedTokenVerifier:
         alg: str = ""
         purpose: str = ""
         kid: str = ""
-        nonce_hex: str = ""
-        sealed_hex: str = ""
+        nonce_raw: str = ""
+        sealed_raw: str = ""
         try:
             alg = decode_base64url(parts[1])
             purpose = decode_base64url(parts[2])
             kid = decode_base64url(parts[5])
-            nonce_hex = decode_base64url_hex(parts[6])
-            sealed_hex = decode_base64url_hex(parts[7])
+            nonce_raw = decode_base64url(parts[6])
+            sealed_raw = decode_base64url(parts[7])
         except EncodingError:
             raise MalformedTokenError("SealedToken contains malformed Base64URL segment")
 
@@ -181,14 +165,14 @@ class SealedTokenVerifier:
         if expected_kid != "" and kid != expected_kid:
             raise UnknownKeyError("SealedToken kid mismatch: got '" + kid + "', expected '" + expected_kid + "'")
 
-        if nox.strings.byte_len(nonce_hex) != nonce_len * 2 or not is_valid_hex(nonce_hex):
+        if nox.strings.byte_len(nonce_raw) != nonce_len:
             raise MalformedTokenError("SealedToken nonce length does not match algorithm requirement")
-        if nox.strings.byte_len(sealed_hex) < AEAD_TAG_BYTES * 2 or not is_valid_hex(sealed_hex):
+        if nox.strings.byte_len(sealed_raw) < AEAD_TAG_BYTES:
             raise MalformedTokenError("SealedToken ciphertext missing AEAD authentication tag")
 
         key_buf: Buffer = _validate_key_str(key)
-        nonce_buf: Buffer = _hex_to_buffer(nonce_hex)
-        sealed_buf: Buffer = _hex_to_buffer(sealed_hex)
+        nonce_buf: Buffer = nox.bytes.from_str(nonce_raw)
+        sealed_buf: Buffer = nox.bytes.from_str(sealed_raw)
         aad_buf: Buffer = _build_aad(alg, purpose, issued_at, ttl, kid, context_aad)
 
         pt_buf: Buffer = Buffer(0)
