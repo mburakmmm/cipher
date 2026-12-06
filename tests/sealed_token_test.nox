@@ -31,6 +31,12 @@ tok_xchacha: str = issue_sealed_token("xchacha-secret", "email-verify", k32, 600
 res_xchacha: SealedPayload = open_sealed_token(tok_xchacha, "email-verify", k32, expected_alg="xchacha20-poly1305", clock_time_sec=1700000100)
 nox.test.assert_eq_str(res_xchacha.payload, "xchacha-secret", "XChaCha20-Poly1305 decrypts cleanly")
 
+utf8_nul_pt: str = "🇹🇷-cipher-" + nox.bytes.str_from_list([0]) + "-sealed-🔐"
+tok_utf8_nul: str = issue_sealed_token(utf8_nul_pt, "utf8-nul", k32, 120, clock_time_sec=1700000000)
+res_utf8_nul: SealedPayload = open_sealed_token(tok_utf8_nul, "utf8-nul", k32, clock_time_sec=1700000010)
+nox.test.assert_eq_int(nox.strings.byte_len(res_utf8_nul.payload), nox.strings.byte_len(utf8_nul_pt), "SealedToken preserves exact multi-byte UTF-8 + NUL length")
+nox.test.assert_eq_str(res_utf8_nul.payload, utf8_nul_pt, "SealedToken preserves multi-byte UTF-8 + embedded NUL round-trip")
+
 # 2. Negative tests: wrong key, context_aad mismatch, purpose mismatch, alg mismatch, expired, tampered, cross-format
 wrong_key_err: bool = False
 try:

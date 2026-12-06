@@ -1000,3 +1000,25 @@ Bir madde yalnızca dosya oluşturulduğu veya kod yazıldığı için `[x]` yap
 ## 19.4 — Phase 19 Çıkış Kapısı & `v1.2.0` Yayını
 - [x] `noxc test` (tüm testler %100 yeşil), `noxc check --strict-spawn-shared` (0 hata) ve `./scripts/test-isolated-consumer.sh` (Stage 1 + Stage 2 + Stage 3) doğrula.
 - [x] `nox.json` `version: "1.2.0"` (`source: "c"`), git commit, `v1.2.0` tag push, GitHub Actions CI & Release Gate başarısı ve `noxc publish github.com/mburakmmm/cipher --ref v1.2.0 --description "..." --tags "..."` tamamla.
+
+---
+
+# Phase 20 — `v1.3.0` NOX `2.2.194` Entegrasyonu: Tam `__all__` API Sınırları, JSON Derinlik Sınırı (`ResourceLimitExceededError`), Public API Sözleşme Kapısı & `v2.2.194` CI/Release
+
+**Amaç:** `nox-lang v2.2.194` (`2.2.39` → `2.2.194`) ile gelen `2.2.63` sabit/re-export destekli `__all__`, `2.2.117` `noxc expand --public-api --json --package .` sözleşme kapısı ve `2.2.152` `nox.json.parse` derinlik sınırı (`MAX_JSON_NESTING_DEPTH = 32`) özelliklerini Cipher'a entegre etmek (`source: "c"` korunur).
+
+## 20.0 — P0: Tam `__all__` API Sınırları & Alt Modül Re-Export Paritesi
+- [x] Wrapper modüllerde (`cipher/encoding.nox`, `cipher/keyring.nox`, `cipher/cipher.nox`, `cipher/json_strict.nox`) eksik/çift re-export'ları eşitle.
+- [x] Kalan tüm çekirdek modüllerde (`encoding.nox`, `json_strict.nox`, `jwk.nox`, `jwks.nox`, `jws.nox`, `jwt.nox`, `keys.nox`, `keyring.nox`, `provider.nox`, `signed_token.nox`, `sealed_token.nox`, `openssl_provider.nox`, `cipher.nox`) `__all__: list[str] = [...]` görünürlük sözleşmesini ekle; `noxc test` (`20/20`) doğrula.
+
+## 20.1 — P0: `nox.json.parse` Derinlik Sınırı (`ResourceLimitExceededError`), UTF-8 & NUL Güvenliği
+- [x] `json_strict.nox` (`parse_strict_json`) içinde `"nesting depth"` `JsonError` hatasını `ResourceLimitExceededError` olarak yükselt.
+- [x] `tests/json_strict_test.nox` (35 seviyeli iç içe JSON reddi, 16 seviyeli kabul, çok-baytlı UTF-8 alanları) ve `tests/sealed_token_test.nox` (çok-baytlı UTF-8 + gömülü NUL round-trip) testlerini ekle ve doğrula.
+
+## 20.2 — P1: Public API Sözleşme Kapısı (`noxc expand --public-api`), CI & Dokümantasyon Senkronizasyonu
+- [x] `.github/workflows/ci.yml` ve `.github/workflows/release.yml` içinde `NOX_VERSION: v2.2.194` ve `Verify Public API Contract` adımını ekle.
+- [x] `tests/benchmark_keyring_test.nox`, `docs/benchmark-baseline.json`, `nox.json` (`1.3.0`), `README.md`, `docs/compatibility.md`, `docs/threat-model.md` ve `CHANGELOG.md` (`v1.3.0`) güncelle.
+
+## 20.3 — Phase 20 Çıkış Kapısı & `v1.3.0` Yayını
+- [x] `build-openssl-shim.sh`, `noxc test` (`20/20`), `--strict-spawn-shared`, `noxc expand --public-api --json --package .` ve `./scripts/test-isolated-consumer.sh` (Stage 1 + Stage 2 + Stage 3) doğrula.
+- [x] Git commit, `v1.3.0` tag push, GitHub Actions CI & Release Gate başarısı ve `noxc publish` doğrulamasını tamamla.

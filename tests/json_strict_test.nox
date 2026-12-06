@@ -1,5 +1,5 @@
 import nox.test
-from errors import JsonFormatError
+from errors import JsonFormatError, ResourceLimitExceededError
 from json_strict import get_bool_field, get_int_field, get_string_field, get_string_list_field, has_field, parse_strict_json
 
 # 1. Parse valid JSON and verify accessors
@@ -75,3 +75,36 @@ try:
 except JsonFormatError:
     nested_dup_caught = True
 nox.test.assert_true(nested_dup_caught, "Nested duplicate JSON keys must be rejected with JsonFormatError")
+
+# 9. JSON nesting depth limit enforcement (nox 2.2.152 MAX_JSON_NESTING_DEPTH = 32 -> ResourceLimitExceededError)
+def _build_nested_json(depth: int) -> str:
+    prefix: str = ""
+    suffix: str = ""
+    i: int = 0
+    while i < depth:
+        prefix = prefix + "{\"a\":"
+        suffix = suffix + "}"
+        i = i + 1
+    return prefix + "\"ok\"" + suffix
+
+deep_35_json: str = _build_nested_json(35)
+depth_exceeded_caught: bool = False
+wrong_depth_err: bool = False
+try:
+    parse_strict_json(deep_35_json)
+except ResourceLimitExceededError:
+    depth_exceeded_caught = True
+except JsonFormatError:
+    wrong_depth_err = True
+nox.test.assert_true(depth_exceeded_caught, "35-level nested JSON must raise ResourceLimitExceededError")
+nox.test.assert_false(wrong_depth_err, "35-level nested JSON must not downgrade to JsonFormatError")
+
+# 10. Valid 16-level nested JSON & multi-byte UTF-8 fields (nox 2.2.153 UTF-8 indexing/slicing)
+deep_16_json: str = _build_nested_json(16)
+v_16: JsonValue = parse_strict_json(deep_16_json)
+nox.test.assert_true(has_field(v_16, "a"), "16-level nested JSON parses cleanly")
+
+utf8_json: str = "{\"kullanıcı\":\"Şişli-🔐-αβγ\",\"not\":\"çğıöşüÇĞİÖŞÜ\"}"
+v_utf8: JsonValue = parse_strict_json(utf8_json)
+nox.test.assert_eq_str(get_string_field(v_utf8, "kullanıcı"), "Şişli-🔐-αβγ", "Multi-byte UTF-8 JSON key/value preserved")
+nox.test.assert_eq_str(get_string_field(v_utf8, "not"), "çğıöşüÇĞİÖŞÜ", "Turkish UTF-8 characters preserved")

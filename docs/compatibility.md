@@ -1,18 +1,19 @@
 # Platform and NOX Compatibility Report
 
-- **Date:** 2026-11-19
-- **Compiler:** `noxc 2.2.38`
+- **Date:** 2026-12-06
+- **Compiler:** `noxc 2.2.194`
 - **Platform:** macOS Darwin arm64 (Apple Silicon), Linux x86_64/arm64, Windows x86_64
 - **Toolchain backend:** LLVM (default hosted), QBE (secondary / freestanding supported)
 
 ## Verified NOX Commands
 
 ```bash
-noxc version                         # noxc 2.2.38
+noxc version                              # noxc 2.2.194
 noxc check <file>
-noxc check --strict-spawn-shared     # M:N shared-mutation lint
-noxc check --profile freestanding    # freestanding capability boundary check
-noxc test                            # runs *_test.nox
+noxc check --strict-spawn-shared          # M:N shared-mutation lint
+noxc check --profile freestanding         # freestanding capability boundary check
+noxc expand --public-api --json --package . # compiler-verified schema-v2 public API contract
+noxc test                                 # runs *_test.nox
 noxc fmt <file>
 noxc run <file>
 noxc bindgen <header.h> --lib <lib>  # C header FFI binding generator

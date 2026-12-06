@@ -10,6 +10,22 @@ from cipher.keys import KeyRef
 from cipher.keyring import KeyRing
 from cipher.provider import CryptoProvider, DefaultCryptoProvider
 
+__all__: list[str] = [
+    "MAX_TOKEN_BYTES",
+    "ProtectedHeader",
+    "VerificationProfile",
+    "VerifiedJws",
+    "JwsSigner",
+    "JwsVerifier",
+    "parse_protected_header",
+    "sign_hs256",
+    "verify_hs256",
+    "sign_jws_hs256",
+    "verify_jws_hs256",
+    "sign_jws",
+    "verify_jws",
+]
+
 MAX_TOKEN_BYTES: int = 131072  # 128 KB total compact JWS limit
 
 def _is_hmac_alg(alg: str) -> bool:

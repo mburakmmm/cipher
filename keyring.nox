@@ -12,6 +12,24 @@ from cipher.errors import AmbiguousKeyError, ConfigurationError, KeyUnavailableE
 from cipher.keys import KeyRef, STATE_ACTIVE_SIGNING, STATE_PREPARED, STATE_RETIRED, STATE_REVOKED, STATE_VERIFY_ONLY
 from cipher.rotation import RotationReceipt
 
+__all__: list[str] = [
+    "SHARED_CLOSING_BIT",
+    "SHARED_READER_MASK",
+    "SHARED_WORKER_UNIT",
+    "SHARED_STATE_UNSHARED",
+    "SHARED_STATE_ALIVE",
+    "SHARED_STATE_CLOSING",
+    "SHARED_STATE_DRAINING",
+    "SHARED_STATE_DESTROYED",
+    "SHARED_STATE_POISONED",
+    "KeyRingState",
+    "KeyRing",
+    "redact_shared_handle",
+    "_compute_state_seal",
+    "_serialize_state_canonical",
+    "_deserialize_state_canonical",
+]
+
 SHARED_ATOMIC_WORDS: int = 512      # Default 512 * 6 = 3072 bytes cross-thread shared atomic state capacity
 SHARED_KEY_WORDS: int = 11          # 11 * 6 = 66 bytes capacity for 64-byte hex HMAC seal key
 MAX_SEQLOCK_ATTEMPTS: int = 2000000 # High spin ceiling for OS thread preemption resilience

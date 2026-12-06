@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 env:
-  NOX_VERSION: v2.2.38
+  NOX_VERSION: v2.2.194
 
 jobs:
   verify-cross-platform:
@@ -74,6 +74,10 @@ jobs:
 
       - name: Run Full Test Suite
         run: noxc test
+
+      - name: Verify Public API Contract (Linux / macOS)
+        if: runner.os != 'Windows'
+        run: noxc expand --public-api --json --package . | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["schema_version"]==2 and d["package"]=="cipher" and len(d["symbols"])>0; print("PUBLIC_API_OK", len(d["symbols"]))'
 
       - name: Publish Benchmark Comparison Summary (Linux / macOS)
         if: always() && runner.os != 'Windows'

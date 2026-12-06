@@ -11,6 +11,20 @@ from cipher.errors import InvalidKeyError, ProviderFailureError, UnsupportedAlgo
 from cipher.jwk import JwkKey, parse_jwk
 from cipher.provider import CryptoProvider, MIN_HMAC_SECRET_BYTES
 
+__all__: list[str] = [
+    "CIPHER_OSSL_OK",
+    "CIPHER_OSSL_VERIFY_VALID",
+    "CIPHER_OSSL_VERIFY_INVALID",
+    "CIPHER_OSSL_ERR_UNAVAILABLE",
+    "CIPHER_OSSL_ERR_UNSUPPORTED",
+    "CIPHER_OSSL_ERR_BAD_KEY",
+    "CIPHER_OSSL_ERR_BAD_INPUT",
+    "CIPHER_OSSL_ERR_BUF_SMALL",
+    "CIPHER_OSSL_ERR_CRYPTO",
+    "is_openssl_available",
+    "OpenSslCryptoProvider",
+]
+
 CIPHER_OSSL_OK: int = 0
 CIPHER_OSSL_VERIFY_VALID: int = 1
 CIPHER_OSSL_VERIFY_INVALID: int = 0

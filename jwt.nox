@@ -9,6 +9,18 @@ from cipher.jws import JwsSigner, JwsVerifier, ProtectedHeader, VerificationProf
 from cipher.keyring import KeyRing
 from cipher.provider import CryptoProvider, DefaultCryptoProvider
 
+__all__: list[str] = [
+    "UnverifiedJwt",
+    "VerifiedJwt",
+    "JwtIssuer",
+    "JwtVerifier",
+    "decode_unverified_jwt",
+    "encode_jwt_hs256",
+    "verify_jwt_hs256",
+    "encode_jwt",
+    "verify_jwt",
+]
+
 class VerifiedJwt:
     claims: Claims
     header: ProtectedHeader

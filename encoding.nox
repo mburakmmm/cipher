@@ -7,6 +7,17 @@ import nox.bytes
 import nox.strings
 from cipher.errors import EncodingError, ResourceLimitExceededError
 
+__all__: list[str] = [
+    "bytes_to_hex",
+    "decode_base64url",
+    "decode_base64url_hex",
+    "encode_base64url",
+    "encode_base64url_from_hex",
+    "hex_to_bytes",
+    "is_valid_hex",
+    "validate_base64url_syntax",
+]
+
 MAX_SEGMENT_BYTES: int = 65536  # 64 KB maximum for a single compact JWS segment
 
 def _is_urlsafe_base64_char(code: int) -> bool:

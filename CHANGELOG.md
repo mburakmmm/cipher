@@ -4,6 +4,22 @@ All notable changes to Cipher will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-06
+
+### Added
+- **Complete `__all__` API Boundaries & Wrapper Re-Export Parity (`cipher.nox`, `cipher/*.nox`, core modules):**
+  - Enforced compile-time `__all__` public visibility lists across all 16 core modules (`encoding.nox`, `json_strict.nox`, `jwk.nox`, `jwks.nox`, `jws.nox`, `jwt.nox`, `keys.nox`, `keyring.nox`, `provider.nox`, `signed_token.nox`, `sealed_token.nox`, `openssl_provider.nox`, `cipher.nox` alongside existing `errors.nox`, `rotation.nox`, `claims.nox`), leveraging `nox 2.2.63` support for exported constants and re-exports.
+  - Synchronized wrapper re-exports in `cipher/cipher.nox`, `cipher/keyring.nox`, `cipher/encoding.nox`, and `cipher/json_strict.nox`.
+- **JSON Nesting Depth `ResourceLimitExceededError` & Multi-Byte UTF-8/NUL Regression Coverage (`json_strict.nox`, `tests/json_strict_test.nox`, `tests/sealed_token_test.nox`):**
+  - Mapped `nox.json.parse`'s `MAX_JSON_NESTING_DEPTH = 32` (`nox 2.2.152`) error deterministically to `ResourceLimitExceededError` in `parse_strict_json`.
+  - Added tests for 35-level nested JSON rejection (`ResourceLimitExceededError`), 16-level nesting, multi-byte UTF-8 JSON keys/values (`nox 2.2.153`), and multi-byte UTF-8 + embedded NUL round-trips in `SealedToken`.
+- **Public API Contract CI Gate (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):**
+  - Added automated `noxc expand --public-api --json --package .` schema-v2 contract verification (`110` exported symbols) on Linux and macOS CI & Release Gate runners.
+
+### Changed
+- **NOX `2.2.194` Toolchain & Benchmark Baseline (`nox.json`, `docs/benchmark-baseline.json`, `docs/compatibility.md`, `docs/threat-model.md`, `README.md`):**
+  - Bumped CI & Release Gate `NOX_VERSION` to `v2.2.194` and refreshed `docs/benchmark-baseline.json` (`sign_p50=923us`, `ver_p50=897us`, `rot_p50=1003us`, `sync_p50=1068us`, `scale_64k=23316us`).
+
 ## [1.2.0] - 2026-11-19
 
 ### Added

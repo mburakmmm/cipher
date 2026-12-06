@@ -1,1 +1,1 @@
-from keyring import KeyRing, KeyRingState, _compute_state_seal, _deserialize_state_canonical, _serialize_state_canonical
+from keyring import KeyRing, KeyRingState, SHARED_CLOSING_BIT, SHARED_READER_MASK, SHARED_STATE_ALIVE, SHARED_STATE_CLOSING, SHARED_STATE_DESTROYED, SHARED_STATE_DRAINING, SHARED_STATE_POISONED, SHARED_STATE_UNSHARED, SHARED_WORKER_UNIT, _compute_state_seal, _deserialize_state_canonical, _serialize_state_canonical, redact_shared_handle

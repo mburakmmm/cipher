@@ -10,6 +10,12 @@ from cipher.encoding import bytes_to_hex, hex_to_bytes, is_valid_hex
 from cipher.errors import InvalidKeyError, ProviderFailureError, UnsupportedAlgorithmError
 from cipher.jwk import JwkKey, parse_jwk
 
+__all__: list[str] = [
+    "MIN_HMAC_SECRET_BYTES",
+    "CryptoProvider",
+    "DefaultCryptoProvider",
+]
+
 MIN_HMAC_SECRET_BYTES: int = 32  # 256-bit minimum per RFC 7518 §3.2
 ED25519_PUB_HEX_LEN: int = 64
 ED25519_SIG_HEX_LEN: int = 128

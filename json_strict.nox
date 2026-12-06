@@ -6,6 +6,33 @@ import nox.json
 import nox.strings
 from cipher.errors import JsonFormatError, ResourceLimitExceededError
 
+__all__: list[str] = [
+    "MAX_JSON_BYTES",
+    "parse_strict_json",
+    "is_object",
+    "get_object_len",
+    "get_object_key",
+    "get_object_value",
+    "get_array_len",
+    "get_array_item",
+    "has_field",
+    "get_field_value",
+    "pos_root",
+    "pos_find",
+    "pos_kind",
+    "pos_len",
+    "pos_at",
+    "pos_key",
+    "pos_key_is",
+    "pos_str",
+    "pos_int",
+    "pos_bool",
+    "get_string_field",
+    "get_int_field",
+    "get_bool_field",
+    "get_string_list_field",
+]
+
 MAX_JSON_BYTES: int = 65536  # 64 KB limit for security-sensitive headers and payload structures
 
 def parse_strict_json(raw_json: str) -> JsonValue:
@@ -18,7 +45,9 @@ def parse_strict_json(raw_json: str) -> JsonValue:
     try:
         val: JsonValue = nox.json.parse(raw_json)
         return val
-    except JsonError:
+    except JsonError as err:
+        if nox.strings.contains(str(err), "nesting depth"):
+            raise ResourceLimitExceededError("JSON nesting depth exceeds maximum allowed limit (32)")
         raise JsonFormatError("Invalid or duplicate-key JSON input")
 
 def is_object(v: JsonValue) -> bool:
